@@ -1,0 +1,24 @@
+PC-1366 VERIFICATION: PASS
+MANIFEST: files=13 gz_bytes=3137053 raw_bytes=7711608
+POLYDISPERSITY: N125_delta=0.22928 N216_delta=0.22929 N512_delta=0.22930 max_rc2_N1000=4.04778<6
+SHARDS: 4 shards, 512 unique seeds, 0 NaN/Inf, 79 pts/trial, t_max=127730
+STATE_POINTS (archived solve.cpp):
+  T=0.065 N=125 k=6.50 E_ref=0.28961 dE_eq=-0.00873(-6.64s) Cv_ex=2.341 tau=[12230.5,12733.9,11504.4] tau1/2=1.107+/-0.097 wtau1/2=1.093+/-0.095 ESS_2/1=1.046 ESS_2/0=0.831 ESS_1/0=0.795 da2_gain=3.147x
+  T=0.065 N=216 k=7.25 E_ref=0.28823 dE_eq=-0.00819(-7.89s) Cv_ex=2.906 tau=[12245.3,11903.5,10666.0] tau1/2=1.116+/-0.079 wtau1/2=1.104+/-0.079 ESS_2/1=1.059 ESS_2/0=0.927 ESS_1/0=0.876 da2_gain=3.368x
+  T=0.090 N=125 k=6.50 E_ref=0.34003 dE_eq=-0.00110(-0.65s) Cv_ex=2.531 tau=[5967.3,5050.4,4647.5] tau1/2=1.087+/-0.070 wtau1/2=1.074+/-0.069 ESS_2/1=1.029 ESS_2/0=1.004 ESS_1/0=0.976 da2_gain=2.923x
+  T=0.090 N=216 k=7.25 E_ref=0.34152 dE_eq=-0.00228(-1.90s) Cv_ex=1.983 tau=[4662.4,4773.1,3911.1] tau1/2=1.220+/-0.072 wtau1/2=1.207+/-0.071 ESS_2/1=1.158 ESS_2/0=0.960 ESS_1/0=0.829 da2_gain=3.051x
+  T=0.115 N=125 k=6.50 E_ref=0.39259 dE_eq=+0.00100(+0.51s) Cv_ex=1.975 tau=[2829.6,2647.0,2210.4] tau1/2=1.198+/-0.063 wtau1/2=1.186+/-0.062 ESS_2/1=1.137 ESS_2/0=1.011 ESS_1/0=0.889 da2_gain=2.754x
+  T=0.115 N=216 k=7.25 E_ref=0.39418 dE_eq=+0.00099(+0.70s) Cv_ex=1.549 tau=[2261.6,2023.3,1758.6] tau1/2=1.151+/-0.044 wtau1/2=1.141+/-0.044 ESS_2/1=1.094 ESS_2/0=1.044 ESS_1/0=0.954 da2_gain=2.856x
+  T=0.140 N=125 k=6.50 E_ref=0.44283 dE_eq=+0.00142(+0.64s) Cv_ex=1.785 tau=[1742.1,1549.8,1362.4] tau1/2=1.138+/-0.046 wtau1/2=1.129+/-0.046 ESS_2/1=1.081 ESS_2/0=1.012 ESS_1/0=0.937 da2_gain=2.618x
+  T=0.140 N=216 k=7.25 E_ref=0.44554 dE_eq=-0.00012(-0.07s) Cv_ex=1.829 tau=[1290.4,1180.0,1019.3] tau1/2=1.158+/-0.048 wtau1/2=1.150+/-0.048 ESS_2/1=1.102 ESS_2/0=1.031 ESS_1/0=0.936 da2_gain=2.709x
+dE/dT (alg=1): N125=[2.122,2.133] N216=[2.079,2.236]
+DB_CHECK (T=0.140,N=125): max_cdf_asym=0.0 bijection_failures=0 E_spread=0.00164 gr_mean_lrn_unif=0.00594 gr_mean_lrn_noswap=0.00451 sq_peak_125=6.875 sq_peak_216=7.125
+EQ_CRYST (T=0.065,N=216): E_20k=0.28516 E_60k=0.28188 E_100k=0.27823 Q6_g=0.0297 min_rs=1.0038
+EQ65_FIXED (T=0.065,N=125): E_20k=0.29964 E_68k=0.28603
+EXACT_SAMPLER: mem_ratio N125=2.54x N216=4.39x N512=10.44x tv125=0.000777 tv216=0.001994
+SWEEP (T=0.090,N=125,k=7.0): unif_0.10(acc=0.115,tc=9899) unif_0.20(acc=0.115,tc=6665) unif_0.25(acc=0.115,tc=7191) cut0.15_0.10(acc=0.285,tc=7090) lrn_0.10(acc=0.183,tc=7196) lrn_0.25(acc=0.183,tc=6287)
+SCALE (T=0.115,k=7.0):
+  N=125: unif25(tc=2606,c/r=1.25,Q6=0.0468) lrn25(tc=2303,c/r=1.25,Q6=0.0483)
+  N=216: unif25(tc=2603,c/r=1.14,Q6=0.0337) lrn25(tc=1965,c/r=1.10,Q6=0.0329)
+  N=512: unif25(tc=2461,c/r=1.13,Q6=0.0226) lrn25(tc=1903,c/r=1.04,Q6=0.0213)
+TAMPER_TESTS: 10/10 rejected (manifest_sha256_mismatch, E_ref_stationarity_break_T0140, T0065_aging_signal_erased, Fs_end_non_decay, training_counts_acc_mismatch, cdf_asymmetry_nonzero, crystalline_Q6_fcc, particle_overlap_min_rs, exact_sampler_tv_spike, com_drift_scaling_inverted)
