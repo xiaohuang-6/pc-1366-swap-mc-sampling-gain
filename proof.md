@@ -4,7 +4,7 @@
 
 Problem **PC-001366** (*Machine-learning sampling protocols that surpass swap Monte Carlo in generating ultrastable glasses*) asks to construct, on a 2D or 3D bulk glass former equilibrated by swap Monte Carlo (MC), a learned sampler preserving exact Boltzmann statistics, and to test whether it yields more effectively independent equilibrium configurations per unit computational cost than **optimized** swap MC as system size grows, counting training and reference-data generation at a stated sampling budget.
 
-This report audits a 512-replica exploratory C++17/OpenMP dataset (`data/solve.cpp.gz`, `data/results_0..3.json.gz`), performs standalone C++ differential checks (`data/diag_db.cpp.gz`), implements concrete fixes and extensions (`data/solve_fixed.cpp.gz`), and compares the results against the verified literature. **PC-001366 remains open:** the tested frozen 16-bin diameter-gap proposal does not surpass optimized swap MC in wall-clock `ESS/s`.
+This report audits a 512-replica exploratory C++17/OpenMP dataset (`data/solve.cpp.gz`, `data/results_0..3.json.gz`), performs standalone C++ differential checks (`data/diag_db.cpp.gz`), implements concrete fixes and extensions (`data/solve_fixed.cpp.gz`), and compares the results against the verified literature. **PC-001366 remains open:** in the archived 512-replica shards (`N ∈ {125, 216}`), the frozen 16-bin diameter-gap proposal yields `1.09–1.22×` sweep speedup over `unif_0.25` and `0.83–1.04×` wall-clock `ESS/s` (including training) vs. `unif_0.10`; in the smaller `fixed_scale` suite at `T = 0.115` (`N = 125, 216, 512`, `n = 16, 16, 8`), it favors the learned proposal in `τ_com` at equal `p_swap` by `1.19–1.45×` (`p_swap = 0.10`) and `1.13–1.32×` (`p_swap = 0.25`). Controlled comparisons against tuned uniform swap (`p_swap = 0.20`) and the zero-training `|Δσ| < 0.15` cutoff were run **only at `T = 0.090, N = 125` (`n = 16` replicas)**, where paired-bootstrap 95% CIs are wide (e.g., `unif_0.20/lrn_0.25 = 1.060 [0.788, 1.413]`, not ruling out a `~20–30%` gain); neither baseline was tested at `N = 216` or `N = 512`, `T = 0.115`.
 
 ---
 
@@ -96,12 +96,42 @@ All 4 shards have `pc = 1366`, `target = 128`, `len = 128`, 512 unique seeds, 0 
 | `lrn_0.20` | 0.20 | 0.1833 | 4410±437 | 7002±610 | 0/16 | 0.0434 |
 | `lrn_0.25` | 0.25 | 0.1832 | 4534±438 | 6287±764 | 0/16 | 0.0445 |
 
-  Once `p_swap` is tuned to `0.20` or restricted to `|Δσ| < 0.15` (zero training, `2.48×` acceptance), `τ_com` saturates at `~6,300–7,300` sweeps across all variants within `1σ`.
-- **System-size scaling (`fixed_scale.json.gz`, `T = 0.115, k = 7.0`, 0 censored):**
-  - `N = 125` (16 rep): `unif_0.25 τ_com = 2606±197` (`c/r=1.25`, `Q6_g=0.0468`), `lrn_0.25 τ_com = 2303±170` (`c/r=1.25`, `Q6_g=0.0483`).
-  - `N = 216` (16 rep): `unif_0.25 τ_com = 2603±148` (`c/r=1.14`, `Q6_g=0.0337`), `lrn_0.25 τ_com = 1965±105` (`c/r=1.10`, `Q6_g=0.0329`).
-  - `N = 512` (8 rep): `unif_0.25 τ_com = 2461±114` (`c/r=1.13`, `Q6_g=0.0226`), `lrn_0.25 τ_com = 1903±94` (`c/r=1.04`, `Q6_g=0.0213`). `lrn_0.10 τ_com = 2209±127` (`unif_0.10: 2633±91`).
+  At `T = 0.090, N = 125` (`n = 16` replicas—the **only** state point where `unif_0.20` and `|Δσ| < 0.15` were run), point estimates of `τ_com` cluster in `~6,300–7,300` sweeps once `p_swap` is raised to `0.20` or restricted to `|Δσ| < 0.15` (`2.48×` acceptance). However, with only `n = 16` replicas, these ratios carry **wide uncertainty**, so "point estimates cluster" does **not** establish equivalence or rule out a modest `~20–30%` gain. Paired-replica percentile bootstrap 95% CIs (`n_boot = 20,000`, `seed = 1366`, computed in `verify.py` via resampling replica indices with replacement, ratio of means) and paired delta-method SEs are:
+
+  | Ratio `τ_com(A) / τ_com(B)` | Point | Paired SE | 95% Bootstrap CI | Speedup / `τ_com` reduction excluded |
+  |---|---:|---:|---:|---|
+  | `unif_0.20 / lrn_0.25` | 1.060 | 0.165 | `[0.788, 1.413]` | `> 1.41×` (`> 29.2%` reduction) |
+  | `unif_0.20 / lrn_0.20` | 0.952 | 0.109 | `[0.767, 1.185]` | `> 1.19×` (`> 15.6%` reduction) |
+  | `unif_0.20 / lrn_0.10` | 0.926 | 0.086 | `[0.780, 1.105]` | `> 1.11×` (`> 9.5%` reduction) |
+  | `cut0.15_0.10 / lrn_0.25` | 1.128 | 0.130 | `[0.909, 1.413]` | `> 1.41×` (`> 29.2%` reduction) |
+  | `cut0.15_0.10 / lrn_0.20` | 1.013 | 0.131 | `[0.800, 1.299]` | `> 1.30×` (`> 23.0%` reduction) |
+  | `cut0.15_0.10 / lrn_0.10` | 0.985 | 0.147 | `[0.743, 1.304]` | `> 1.30×` (`> 23.3%` reduction) |
+  | `cut0.15_0.20 / lrn_0.25` | 1.155 | 0.164 | `[0.880, 1.507]` | `> 1.51×` (`> 33.6%` reduction) |
+  | `cut0.15_0.10 / unif_0.20` | 1.064 | 0.170 | `[0.784, 1.441]` | `> 1.44×` (`> 30.6%` reduction) |
+  | `unif_0.25 / lrn_0.25` | 1.144 | 0.144 | `[0.910, 1.470]` | `> 1.47×` (`> 32.0%` reduction) |
+  | `unif_0.10 / lrn_0.10` | 1.376 | 0.182 | `[1.058, 1.734]` | `> 1.73×` (`> 42.3%` reduction; CI `> 1`) |
+  | `unif_0.10 / unif_0.20` | 1.485 | 0.163 | `[1.190, 1.801]` | `> 1.80×` (`> 44.5%` reduction; CI `> 1`) |
+  | `unif_0.10 / cut0.15_0.10` | 1.396 | 0.216 | `[1.043, 1.863]` | `> 1.86×` (`> 46.3%` reduction; CI `> 1`) |
+
+  Here a ratio `r = τ_com(A)/τ_com(B)` corresponds to a `τ_com` reduction of `1 - 1/r`. For the key comparison `unif_0.20 / lrn_0.25`, the 95% CI `[0.788, 1.413]` excludes speedups above `1.41×` (reductions `> 29.2%`), so **a `20–30%` speedup (`1.20–1.30×`, or `17–23%` reduction in `τ_com`) is not ruled out** at `n = 16` replicas (and similarly for `cut0.15_0.10 / lrn_0.25`, `[0.909, 1.413]`). Conversely, all three interventions (`unif_0.20`, `cut0.15_0.10`, `lrn_0.10`) clearly improve over untuned `unif_0.10` (all three 95% CIs lie strictly above `1.0`). Neither `unif_0.20` nor `|Δσ| < 0.15` was run at `N = 216` or `N = 512`, `T = 0.115`.
+
+- **System-size scaling and equal-`p_swap` ratios (`fixed_scale.json.gz`, `T = 0.115, k = 7.0`, 0 censored, single shared training replica per size):**
+  - `N = 125` (`n = 16`, `TR_SW = 2000`): `unif_0.10 τ_com = 3042±307` (`c/r=1.36`), `lrn_0.10 τ_com = 2098±214` (`c/r=1.36`); `unif_0.25 τ_com = 2606±197` (`c/r=1.25`, `Q6_g=0.0468`), `lrn_0.25 τ_com = 2303±170` (`c/r=1.25`, `Q6_g=0.0483`).
+  - `N = 216` (`n = 16`, `TR_SW = 2000`): `unif_0.10 τ_com = 2842±141` (`c/r=1.14`), `lrn_0.10 τ_com = 2037±130` (`c/r=1.18`); `unif_0.25 τ_com = 2603±148` (`c/r=1.14`, `Q6_g=0.0337`), `lrn_0.25 τ_com = 1965±105` (`c/r=1.10`, `Q6_g=0.0329`).
+  - `N = 512` (`n = 8`, `TR_SW = 500`): `unif_0.10 τ_com = 2633±91` (`c/r=1.06`), `lrn_0.10 τ_com = 2209±127` (`c/r=1.06`); `unif_0.25 τ_com = 2461±114` (`c/r=1.13`, `Q6_g=0.0226`), `lrn_0.25 τ_com = 1903±94` (`c/r=1.04`, `Q6_g=0.0213`).
   `τ_com` stays flat with `N`, `τ_com / τ_raw` decays as `~1 + c/N`, and `Q6_g` scales cleanly as `~1/√N`.
+
+  At equal `p_swap`, `fixed_scale` **consistently favors the learned proposal in `τ_com`** across all three sizes (paired delta-method SE; paired percentile bootstrap 95% CI, `n_boot = 20,000`, `seed = 1366`):
+
+  | `N` (`n`) | `τ_com(unif_0.10) / τ_com(lrn_0.10)` | `τ_com(unif_0.25) / τ_com(lrn_0.25)` | `τ_com(unif_0.10) / τ_com(lrn_0.25)` | `wall_s(u/l)` (`0.10` / `0.25`) |
+  |---:|---:|---:|---:|---:|
+  | 125 (16) | `1.450 ± 0.220` `[1.094, 1.940]` | `1.131 ± 0.127` `[0.910, 1.392]` | `1.321 ± 0.121` `[1.097, 1.561]` | `0.970` / `1.040` |
+  | 216 (16) | `1.395 ± 0.090` `[1.230, 1.569]` | `1.325 ± 0.078` `[1.180, 1.480]` | `1.447 ± 0.099` `[1.284, 1.656]` | `1.099` / `0.958` |
+  | 512 (8) | `1.192 ± 0.073` `[1.078, 1.352]` | `1.293 ± 0.098` `[1.138, 1.499]` | `1.383 ± 0.093` `[1.210, 1.544]` | `1.005` / `0.902` |
+
+  Five of the six equal-`p_swap` 95% CIs lie strictly above `1.0` (only `N = 125, p_swap = 0.25` spans `1.0`). Two aspects matter for interpreting these ratios:
+  1. **Comparison with the 64-replica archived shards at `T = 0.115` (`τ_raw`, `k = 6.50 / 7.25`):** In the shards, `τ_0/τ_2` (`unif_0.10 / lrn_0.25`) is `1.280` (`N = 125`) and `1.286` (`N = 216`), and `τ_1/τ_2` (`unif_0.25 / lrn_0.25`) is `1.198 ± 0.063` (`N = 125`) and `1.151 ± 0.044` (`N = 216`). In `fixed_scale` at `N = 216`, `τ_raw(unif_0.25)/τ_raw(lrn_0.25) = 1.274 ± 0.100` (`[1.092, 1.473]`), which is `1.13σ` above the shard value (`τ_com` ratio `1.325 ± 0.078` is `1.95σ` above it). Thus `fixed_scale` confirms a real, modest `~1.15–1.45×` equal-`p_swap` reduction in `τ_com` that persists to `N = 512` without growing dramatically with `N`. Notably, `unif_0.10 / lrn_0.10` is also elevated at `T = 0.090, N = 125` (`1.376 [1.058, 1.734]`): when `p_swap = 0.10` is low, boosting swap acceptance/jump size noticeably lowers `τ_com` relative to `unif_0.10`.
+  2. **Scope and cost caveats:** `fixed_scale` omits both `unif_0.20` and the zero-training `|Δσ| < 0.15` cutoff, uses a single shared training replica per size (`train_s = 1.97 / 6.60 / 5.62 s` against `~13–40 s` short runs; `TR_SW = 500` at `N = 512` vs. `2000` at `N = 125, 216`), has small replica counts (`n = 16, 16, 8`), and shows substantial local `wall_s` spread (e.g., `26.9–37.3 s` for `lrn_0.10` at `N = 216`). At `N = 512`, `wall_s(unif_0.25)/wall_s(lrn_0.25) = 0.902` reduces the steady-state sweep factor `1.293×` to `1.166×` before amortizing `train_s`. Therefore, how much of the `1.19–1.40×` equal-`p_swap` `τ_com` gain at `N = 216, 512` would remain after tuning `p_swap` or applying `|Δσ| < 0.15` (and counting clean wall-clock + training cost) is **untested** by the current dataset.
 
 ---
 
@@ -115,10 +145,10 @@ All citations below were verified directly from arXiv abstract pages:
 - **Galliano, Rende, and Coslovich** (*J. Chem. Phys.* **161**, 064503 (2024), `arXiv:2407.03275`, DOI `10.1063/5.0221221`) showed policy-guided RL Monte Carlo accelerates an additive soft-sphere mixture by two orders of magnitude over conventional MC, with limited speedup on Kob–Andersen.
 - **Leoni, Ozawa, Russo, Yanagishima, Ninarello, et al.** (`arXiv:2605.02679`, DOI `10.1063/5.0341332`, 2026) review computational methods toward ultrastable glasses and their comparative efficiency and limitations.
 
-Consistent with Jung et al. (2024) and Galliano et al. (2024), our audited results show that optimizing only the pairwise diameter-gap proposal distribution gives at most a modest `~1.1–1.3×` factor in sweeps—already captured by tuning `p_swap ≈ 0.20` or applying a zero-training `|Δσ| < 0.15` cutoff—leaving open whether expressive learned collective/nonlocal proposals can genuinely surpass optimized swap MC at large `N` and deeply supercooled `T < T_g`.
+Consistent with Jung et al. (2024) and Galliano et al. (2024), our audited results show that optimizing only the pairwise diameter-gap proposal distribution gives a modest `~1.1–1.45×` factor in sweeps at equal `p_swap` (`1.09–1.22×` vs. `unif_0.25` in the 512-replica archived shards; `1.19–1.45×` at `p_swap = 0.10` and `1.13–1.32×` at `p_swap = 0.25` in `fixed_scale` at `T = 0.115`, `N = 125–512`), which shrinks to `0.83–1.04×` in wall-clock `ESS/s` against `unif_0.10` once training and proposal overhead are counted in the archived shards. **At `T = 0.090, N = 125` (`n = 16` replicas) — the only state point where they were tested —** tuned uniform swap (`p_swap = 0.20`) and the zero-training `|Δσ| < 0.15` cutoff yield point estimates statistically indistinguishable from the learned sampler, though paired-bootstrap 95% CIs (`unif_0.20/lrn_0.25 = [0.788, 1.413]`, `cut0.15_0.10/lrn_0.25 = [0.909, 1.413]`) do not exclude a `~20–30%` gain (`> 29.2%` `τ_com` reduction is excluded). Because neither `p_swap = 0.20` nor `|Δσ| < 0.15` was run at `N = 216` or `N = 512`, `T = 0.115`, testing whether simple tuned/cutoff baselines absorb the `1.19–1.40×` equal-`p_swap` sweep gain at larger `N` — and whether expressive learned collective/nonlocal proposals can genuinely surpass optimized swap MC at large `N` and deeply supercooled `T < T_g` — remains open.
 
 ---
 
 ## 6. Verification and Tamper Resistance
 
-`./verify.sh` runs `verify.py` (pure Python 3 stdlib, deterministic, byte-identical ×2, SHA-256 `a78fd1a655cfb9174658ab0234c858dfdedec442fb4d8c97be9d3a41390940a9`), validating all 13 `.gz` artifacts (`3,137,053` bytes gz / `7,711,608` bytes raw) and rejecting **10/10** fail-closed tamper tests (`manifest_sha256_mismatch`, `E_ref_stationarity_break_T0140`, `T0065_aging_signal_erased`, `Fs_end_non_decay`, `training_counts_acc_mismatch`, `cdf_asymmetry_nonzero`, `crystalline_Q6_fcc`, `particle_overlap_min_rs`, `exact_sampler_tv_spike`, `com_drift_scaling_inverted`).
+`./verify.sh` runs `verify.py` (pure Python 3 stdlib, deterministic, byte-identical ×2, SHA-256 `194ec34e45a94c0ed533b766f763a881c6729fdd59448c76eef0d77abc005734`), validating all 13 `.gz` artifacts (`3,137,053` bytes gz / `7,711,608` bytes raw), computing paired-replica percentile bootstrap 95% CIs (`n_boot = 20,000`, `seed = 1366`) for `fixed_sweep.json.gz` and `fixed_scale.json.gz`, and rejecting **10/10** fail-closed tamper tests (`manifest_sha256_mismatch`, `E_ref_stationarity_break_T0140`, `T0065_aging_signal_erased`, `Fs_end_non_decay`, `training_counts_acc_mismatch`, `cdf_asymmetry_nonzero`, `crystalline_Q6_fcc`, `particle_overlap_min_rs`, `exact_sampler_tv_spike`, `com_drift_scaling_inverted`).

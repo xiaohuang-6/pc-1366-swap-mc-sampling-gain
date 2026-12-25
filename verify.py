@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import statistics as st
 import sys
 
@@ -60,6 +61,35 @@ def paired_ratio_se(xs, ys):
     r = my / mx
     se = abs(r) * math.sqrt(max(0.0, vx / (mx * mx) + vy / (my * my) - 2.0 * cov / (mx * my)))
     return r, se
+
+
+def make_boot_indices(n: int, n_boot: int = 20000, seed: int = 1366):
+    rng = random.Random(seed)
+    return [rng.choices(range(n), k=n) for _ in range(n_boot)]
+
+
+def paired_ratio_stats(num, den, boot_idx):
+    # Ratio of means mean(num) / mean(den) with paired delta-method SE
+    # and paired percentile bootstrap 95% CI (resampling replica indices).
+    r, se = paired_ratio_se(den, num)
+    vals = sorted(sum(num[i] for i in ix) / sum(den[i] for i in ix) for ix in boot_idx)
+    nb = len(vals)
+
+    def quantile(p: float) -> float:
+        pos = p * (nb - 1)
+        lo = int(pos)
+        hi = min(lo + 1, nb - 1)
+        return vals[lo] + (pos - lo) * (vals[hi] - vals[lo])
+
+    ci_lo = quantile(0.025)
+    ci_hi = quantile(0.975)
+    return {
+        "ratio": r,
+        "se": se,
+        "ci95_lo": ci_lo,
+        "ci95_hi": ci_hi,
+        "max_reduction_excluded_above": 1.0 - 1.0 / ci_hi,
+    }
 
 
 def polydisp_diameters(n: int):
@@ -312,7 +342,7 @@ def validate_diag_db(db) -> dict:
     }
 
 
-def validate_fixed_suites(esv, swp, eq65, scl) -> dict:
+def validate_fixed_suites(esv, swp, eq65, scl, compute_boot: bool = True) -> dict:
     # 1. ExactBinnedSampler verification
     lines = esv["stdout"]
     check(any("EXACT_RANGE_COVER_N125: all_pairs_covered=true" in ln and "max_weight_asym=0" in ln for ln in lines), "range cover / sym")
@@ -329,21 +359,54 @@ def validate_fixed_suites(esv, swp, eq65, scl) -> dict:
                 check(tv_bins[n] < 0.005, f"TV distance too large N={n}: {tv_bins[n]}")
     check(mem_ratios[125] < mem_ratios[216] < mem_ratios[512] and mem_ratios[512] > 10.0, "mem_ratio scaling")
 
+    boot_cache = {}
+    if compute_boot:
+        boot_cache[8] = make_boot_indices(8, 20000, 1366)
+        boot_cache[16] = make_boot_indices(16, 20000, 1366)
+
     # 2. Sweep (T=0.090, N=125)
     check(swp["N"] == 125 and abs(swp["T"] - 0.090) < 1e-9 and len(swp["rows"]) == 16, "sweep header")
     swp_sum = {}
+    swp_tc = {}
     for ci in range(len(swp["rows"][0]["protocols"])):
         nm = swp["rows"][0]["protocols"][ci]["name"]
         acc = st.mean(r["protocols"][ci]["sw_acc"] for r in swp["rows"])
         tr = [r["protocols"][ci]["tau_raw"] for r in swp["rows"] if r["protocols"][ci]["tau_raw"] > 0]
-        tc = [r["protocols"][ci]["tau_com"] for r in swp["rows"] if r["protocols"][ci]["tau_com"] > 0]
+        tc_all = [r["protocols"][ci]["tau_com"] for r in swp["rows"]]
+        tc = [x for x in tc_all if x > 0]
         q6 = st.mean(r["protocols"][ci]["Q6_g"] for r in swp["rows"])
         check(q6 < 0.08, f"sweep Q6_g {nm}")
         check(len(tr) == 16 and len(tc) >= 14, f"sweep censoring {nm}")
         swp_sum[nm] = {"sw_acc": acc, "tau_raw": st.mean(tr), "tau_com": st.mean(tc), "cens_com": 16 - len(tc)}
+        if len(tc) == 16:
+            swp_tc[nm] = tc_all
     check(swp_sum["cut0.15_0.10"]["sw_acc"] > swp_sum["lrn_0.10"]["sw_acc"] > swp_sum["unif_0.10"]["sw_acc"], "acc ordering")
     check(swp_sum["unif_0.20"]["tau_com"] < swp_sum["unif_0.10"]["tau_com"], "unif_0.20 improves tau_com over 0.10")
-    check(abs(swp_sum["cut0.15_0.10"]["tau_com"] - swp_sum["lrn_0.10"]["tau_com"]) < 500.0, "cut0.15 matches lrn")
+    check(abs(swp_sum["cut0.15_0.10"]["tau_com"] - swp_sum["lrn_0.10"]["tau_com"]) < 500.0, "cut0.15 near lrn_0.10 at T=0.090, N=125")
+
+    swp_ratios = {}
+    if compute_boot:
+        idx16 = boot_cache[16]
+        swp_pairs = [
+            ("unif_0.20", "lrn_0.25"),
+            ("unif_0.20", "lrn_0.20"),
+            ("unif_0.20", "lrn_0.10"),
+            ("cut0.15_0.10", "lrn_0.25"),
+            ("cut0.15_0.10", "lrn_0.20"),
+            ("cut0.15_0.10", "lrn_0.10"),
+            ("cut0.15_0.20", "lrn_0.25"),
+            ("cut0.15_0.20", "lrn_0.20"),
+            ("cut0.15_0.10", "unif_0.20"),
+            ("unif_0.25", "lrn_0.25"),
+            ("unif_0.10", "lrn_0.10"),
+            ("unif_0.10", "unif_0.20"),
+            ("unif_0.10", "cut0.15_0.10"),
+        ]
+        for a, b in swp_pairs:
+            swp_ratios[f"{a}_over_{b}"] = paired_ratio_stats(swp_tc[a], swp_tc[b], idx16)
+        u20_l25 = swp_ratios["unif_0.20_over_lrn_0.25"]
+        check(0.70 < u20_l25["ci95_lo"] < 1.0 < u20_l25["ci95_hi"] < 1.60, f"unif_0.20/lrn_0.25 CI unexpected: {u20_l25}")
+        check(swp_ratios["unif_0.10_over_lrn_0.10"]["ci95_lo"] > 1.0, "expected unif_0.10/lrn_0.10 CI > 1 at T=0.090, N=125")
 
     # 3. Extended equilibration T=0.065 (N=125)
     rows65 = eq65["rows"]
@@ -355,11 +418,14 @@ def validate_fixed_suites(esv, swp, eq65, scl) -> dict:
 
     # 4. System-size scaling N=125, 216, 512 (T=0.115, k=7.0)
     scl_sum = {}
+    scl_ratios = {}
     for sz in scl["sizes"]:
         N = sz["N"]
         rows = sz["rows"]
         mr = sz["n2_mem_bytes"] / sz["eb_mem_bytes"]
         d = {}
+        tc_by = {}
+        tr_by = {}
         for ci in range(4):
             nm = rows[0]["protocols"][ci]["name"]
             tr = [r["protocols"][ci]["tau_raw"] for r in rows]
@@ -376,17 +442,37 @@ def validate_fixed_suites(esv, swp, eq65, scl) -> dict:
                 "wall_s": st.mean(r["protocols"][ci]["wall_s"] for r in rows),
                 "Q6_g": q6,
             }
-        scl_sum[N] = {"mem_ratio": mr, "train_s": sz["train_seconds"], "protocols": d}
+            tc_by[nm] = tc
+            tr_by[nm] = tr
+        scl_sum[N] = {"n_rep": len(rows), "mem_ratio": mr, "train_s": sz["train_seconds"], "protocols": d}
+        if compute_boot:
+            idx = boot_cache[len(rows)]
+            r_dict = {}
+            for a, b in [
+                ("unif_0.10", "lrn_0.10"),
+                ("unif_0.25", "lrn_0.25"),
+                ("unif_0.10", "lrn_0.25"),
+                ("unif_0.25", "unif_0.10"),
+                ("lrn_0.25", "lrn_0.10"),
+            ]:
+                r_dict[f"{a}_over_{b}"] = paired_ratio_stats(tc_by[a], tc_by[b], idx)
+            r_dict["tau_raw_unif_0.10_over_lrn_0.10"] = paired_ratio_stats(tr_by["unif_0.10"], tr_by["lrn_0.10"], idx)
+            r_dict["tau_raw_unif_0.25_over_lrn_0.25"] = paired_ratio_stats(tr_by["unif_0.25"], tr_by["lrn_0.25"], idx)
+            check(r_dict["unif_0.10_over_lrn_0.10"]["ratio"] > 1.1 and r_dict["unif_0.25_over_lrn_0.25"]["ratio"] > 1.1, f"scale equal-p ratio unexpected N={N}")
+            scl_ratios[N] = r_dict
     # Verify COM-drift artifact shrinks from N=125 to N=512 and Q6_g shrinks as ~1/sqrt(N)
     check(scl_sum[125]["protocols"]["unif_0.10"]["com_over_raw"] > scl_sum[512]["protocols"]["unif_0.10"]["com_over_raw"], "COM drift should shrink with N")
     check(scl_sum[125]["protocols"]["unif_0.25"]["Q6_g"] > scl_sum[216]["protocols"]["unif_0.25"]["Q6_g"] > scl_sum[512]["protocols"]["unif_0.25"]["Q6_g"], "Q6_g should shrink with N")
     return {
+        "bootstrap": {"method": "paired_percentile", "n_boot": 20000, "seed": 1366},
         "mem_ratios": mem_ratios,
         "tv_bins": tv_bins,
         "sweep_T0090_N125": swp_sum,
+        "sweep_T0090_N125_tau_com_ratios": swp_ratios,
         "eq65_E_20k": e20,
         "eq65_E_68k": e68,
         "scale_T0115": scl_sum,
+        "scale_T0115_tau_com_ratios": scl_ratios,
     }
 
 
@@ -468,7 +554,7 @@ def run_tamper_tests(manifest, shards, db, esv, swp, eq65, scl) -> list[str]:
     def t9():
         e = copy.deepcopy(esv)
         e["stdout"] = [ln.replace("tv_16bin=0.000777462", "tv_16bin=0.05") for ln in e["stdout"]]
-        validate_fixed_suites(e, swp, eq65, scl)
+        validate_fixed_suites(e, swp, eq65, scl, compute_boot=False)
     expect_fail("exact_sampler_tv_spike", t9)
 
     # 10. Invert COM-drift scaling with N
@@ -476,7 +562,7 @@ def run_tamper_tests(manifest, shards, db, esv, swp, eq65, scl) -> list[str]:
         sc = copy.deepcopy(scl)
         for r in sc["sizes"][2]["rows"]:
             r["protocols"][0]["tau_com"] = r["protocols"][0]["tau_raw"] * 2.0
-        validate_fixed_suites(esv, swp, eq65, sc)
+        validate_fixed_suites(esv, swp, eq65, sc, compute_boot=False)
     expect_fail("com_drift_scaling_inverted", t10)
 
     return tests
@@ -535,19 +621,41 @@ def main() -> int:
         f"N512={fx_res['mem_ratios'][512]:.2f}x tv125={fx_res['tv_bins'][125]:.6f} tv216={fx_res['tv_bins'][216]:.6f}"
     )
     print(
-        "SWEEP (T=0.090,N=125,k=7.0): "
+        "SWEEP (T=0.090,N=125,k=7.0,n=16): "
         + " ".join(
             f"{nm}(acc={v['sw_acc']:.3f},tc={v['tau_com']:.0f})"
             for nm, v in fx_res["sweep_T0090_N125"].items()
             if nm in ("unif_0.10", "unif_0.20", "unif_0.25", "cut0.15_0.10", "lrn_0.10", "lrn_0.25")
         )
     )
-    print("SCALE (T=0.115,k=7.0):")
+    print("SWEEP_RATIOS (T=0.090,N=125,n=16,paired_boot=20000,seed=1366):")
+    for key in (
+        "unif_0.20_over_lrn_0.25",
+        "unif_0.20_over_lrn_0.20",
+        "unif_0.20_over_lrn_0.10",
+        "cut0.15_0.10_over_lrn_0.25",
+        "cut0.15_0.10_over_lrn_0.20",
+        "cut0.15_0.10_over_lrn_0.10",
+        "unif_0.25_over_lrn_0.25",
+        "unif_0.10_over_lrn_0.10",
+    ):
+        rv = fx_res["sweep_T0090_N125_tau_com_ratios"][key]
+        print(
+            f"  {key}={rv['ratio']:.3f}+/-{rv['se']:.3f} "
+            f"CI95=[{rv['ci95_lo']:.3f},{rv['ci95_hi']:.3f}] "
+            f"excl_red>{100.0 * rv['max_reduction_excluded_above']:.1f}%"
+        )
+    print("SCALE (T=0.115,k=7.0,paired_boot=20000,seed=1366):")
     for N in (125, 216, 512):
         ps = fx_res["scale_T0115"][N]["protocols"]
+        nrep = fx_res["scale_T0115"][N]["n_rep"]
+        r10 = fx_res["scale_T0115_tau_com_ratios"][N]["unif_0.10_over_lrn_0.10"]
+        r25 = fx_res["scale_T0115_tau_com_ratios"][N]["unif_0.25_over_lrn_0.25"]
         print(
-            f"  N={N}: unif25(tc={ps['unif_0.25']['tau_com']:.0f},c/r={ps['unif_0.25']['com_over_raw']:.2f},Q6={ps['unif_0.25']['Q6_g']:.4f}) "
-            f"lrn25(tc={ps['lrn_0.25']['tau_com']:.0f},c/r={ps['lrn_0.25']['com_over_raw']:.2f},Q6={ps['lrn_0.25']['Q6_g']:.4f})"
+            f"  N={N}(n={nrep}): unif25(tc={ps['unif_0.25']['tau_com']:.0f},c/r={ps['unif_0.25']['com_over_raw']:.2f},Q6={ps['unif_0.25']['Q6_g']:.4f}) "
+            f"lrn25(tc={ps['lrn_0.25']['tau_com']:.0f},c/r={ps['lrn_0.25']['com_over_raw']:.2f},Q6={ps['lrn_0.25']['Q6_g']:.4f}) "
+            f"u10/l10={r10['ratio']:.3f}+/-{r10['se']:.3f}[{r10['ci95_lo']:.3f},{r10['ci95_hi']:.3f}] "
+            f"u25/l25={r25['ratio']:.3f}+/-{r25['se']:.3f}[{r25['ci95_lo']:.3f},{r25['ci95_hi']:.3f}]"
         )
     print(f"TAMPER_TESTS: {len(tamper)}/{len(tamper)} rejected ({', '.join(tamper)})")
 
@@ -584,7 +692,7 @@ def main() -> int:
                     "Single-particle MC COM drift inflates raw F_s(k,t) decay: tau_com/tau_raw = 1.25-1.36 (N=125), 1.10-1.18 (N=216), 1.04-1.13 (N=512) at T=0.115",
                     "O(N^2) CDF array in solve.cpp replaced in solve_fixed.cpp by exact O(N)-memory binned rejection sampler (2.54x/4.39x/10.44x less memory at N=125/216/512)",
                     "solve.cpp NaN/Inf substring check misses :-nan / :-inf; fixed with std::isfinite()",
-                    "Missing p_swap optimization and independent train/test split in solve.cpp; fixed in solve_fixed.cpp",
+                    "Missing p_swap optimization and independent train/test split in solve.cpp; fixed in solve_fixed.cpp (unif_0.20 and |Δσ|<0.15 tested only at T=0.090, N=125, n=16; not tested at N=216 or 512, T=0.115)",
                 ],
             },
             "archived_results": sh_res,

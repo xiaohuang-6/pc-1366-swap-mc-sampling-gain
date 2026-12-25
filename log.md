@@ -11,3 +11,8 @@
    - Cleaned up one orphaned pre-restart `solve_fixed sweep` process; noted CPU-contention caveat for `sweep` `wall_s` in `proof.md`.
 6. Verified five literature references directly from arXiv abstract pages (`1704.08864`, `1811.12837`, `2404.09914`, `2407.03275`, `2605.02679`).
 7. Packaged 13 deterministic `.gz` files (`data/manifest.json`), built pure-stdlib `verify.py` + `verify.sh` (10/10 fail-closed tamper tests, byte-identical ×2 `check_output.txt`), wrote `summary.json`, `README.md`, `proof.md`, and top-level `manifest.json`.
+8. **Revision 1 (`pc-intake:revision-1`, `#7334`):**
+   - Restricted the `unif_0.20` and `|Δσ| < 0.15` baseline comparison strictly to `T = 0.090, N = 125` (`n = 16` replicas) across `README.md`, `proof.md` §§1,4,5, `summary.json`, and issue `#7334` notes; noted explicitly that neither baseline was run at `N = 216` or `N = 512`, `T = 0.115`.
+   - Added and discussed `fixed_scale.json.gz` (`T = 0.115`) equal-`p_swap` ratios favoring the learned proposal in `τ_com` (`unif_0.10/lrn_0.10`: `1.450, 1.395, 1.192`; `unif_0.25/lrn_0.25`: `1.131, 1.325, 1.293` for `N = 125, 216, 512`), comparing against the 64-replica shards and noting scope/wall-time/training caveats.
+   - Added deterministic paired-replica percentile bootstrap 95% CIs (`n_boot = 20,000`, `seed = 1366`) in `verify.py` for both `fixed_sweep.json.gz` and `fixed_scale.json.gz`, stating explicitly what speedup/reduction sizes are excluded (e.g., `unif_0.20/lrn_0.25 = 1.060 [0.788, 1.413]` does not rule out a `~20–30%` gain; excludes `> 1.41×` / `> 29.2%` reduction).
+   - Regenerated `summary.json`, byte-identical `check_output.txt` (SHA-256 `194ec34e45a94c0ed533b766f763a881c6729fdd59448c76eef0d77abc005734`), and top-level `manifest.json` (`data/` untouched).
